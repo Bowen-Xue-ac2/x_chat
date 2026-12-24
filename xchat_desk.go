@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Bowen-Xue-ac2/x_work/desk"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -106,7 +107,7 @@ func xFullscreen(parent context.Context, a *xAccount, s *xScreen, peer string) i
 	defer cancel()
 	var fetch func(context.Context) xPull
 	if !s.offline {
-		fetch = func(ctx context.Context) xPull { return xDrain(ctx, a.service, 4) }
+		fetch = wxSharedPull(a)
 	}
 	d := xNewDesk(ctx, s, a.service, fetch)
 	if err := d.restoreDrafts(a.store); err != nil {
@@ -476,6 +477,16 @@ func (d *xDesk) handle(msg tea.Msg) tea.Cmd {
 					d.shift(step)
 					return nil
 				case "enter":
+					if nav := desk.Navigate(d.input.Value()); nav != desk.Stay {
+						if m.sending || m.contactUI.Busy {
+							return nil
+						}
+						if nav == desk.Parent && d.tab != 0 {
+							return d.back(true)
+						}
+						d.screen.toHub = true
+						return tea.Quit
+					}
 					if h, ok := d.selected(); ok {
 						return d.open(h)
 					}
@@ -503,6 +514,17 @@ func (d *xDesk) handle(msg tea.Msg) tea.Cmd {
 					d.step(step)
 					return nil
 				case "enter", "ctrl+s":
+					if nav := desk.Navigate(m.composer.Value()); nav != desk.Stay {
+						if m.sending || m.contactUI.Busy {
+							return nil
+						}
+						m.composer.Reset()
+						if nav == desk.Parent {
+							return d.back(false)
+						}
+						d.screen.toHub = true
+						return tea.Quit
+					}
 					if d.screen.offline {
 						m.notice = "离线浏览中，未发送"
 						return nil

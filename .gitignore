@@ -4,6 +4,17 @@
 !/README.md
 !/build.ps1
 !/xchat*.go
+!/go.mod
+!/go.sum
+!/slack/
+/slack/*
+!/slack/*.go
+!/slack/cli/
+/slack/cli/*
+!/slack/cli/*.go
+!/slack/console/
+/slack/console/*
+!/slack/console/*.go
 !/windows/
 /windows/*
 !/windows/x_chat.cmd

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Bowen-Xue-ac2/x_work/desk"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -205,6 +206,16 @@ func (m *xLive) delivered(r chatSendResult) tea.Cmd {
 }
 func (m *xLive) run(line string) tea.Cmd {
 	s := m.screen
+	if nav := desk.Navigate(line); nav != desk.Stay {
+		if m.sending {
+			return tea.Println(s.gold("  正在等待发送结果"))
+		}
+		if nav == desk.Home || s.mode == "home" && s.peer == "" {
+			s.toHub = true
+			return tea.Quit
+		}
+		line = "back"
+	}
 	cmd, arg := xWords(line)
 	if cmd == "" {
 		return nil

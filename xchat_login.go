@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/x/term"
 	"github.com/kevmo314/wechat-cli/internal/native"
@@ -49,8 +50,11 @@ func xFailure(err error) string {
 		return "数据库增量超过本轮读取上限，同步位置已保留"
 	}
 	s := strings.ToLower(err.Error())
-	if strings.Contains(s, "native api status -13") || strings.Contains(s, "session expired") {
+	if strings.Contains(s, "native api status -13") || strings.Contains(s, "session expired") || strings.Contains(s, "native session returned status -13;") {
 		return "微信会话已过期，请运行 x_chat login --renew --window"
+	}
+	if status := regexp.MustCompile("native session returned status (-?[0-9]{1,7});").FindStringSubmatch(s); len(status) == 2 {
+		return "微信会话未通过验证 · 状态 " + status[1] + " · x_chat login --renew --window"
 	}
 	if status := regexp.MustCompile("phone rejected or expired native login [(]status ([0-9]{1,5})[)]").FindStringSubmatch(s); len(status) == 2 {
 		return "手机拒绝登录或二维码已过期 · 微信状态 " + status[1]
@@ -117,11 +121,28 @@ func xLogin(ctx context.Context, store Store, keep bool) int {
 	fmt.Fprintln(os.Stderr, "X_CHAT   /   微信 · "+label+"   ·   请仅在自己的手机上扫码")
 	s, err := xOpenStore(store)
 	if err == nil {
+		login := wxGuard(s, "pair")
+		defer login.Close()
+		if ok, e := login.TryLock(); e != nil || !ok {
+			fmt.Fprintln(os.Stderr, "微信配对已打开或暂不可用，请检查现有登录窗口")
+			return 1
+		}
+		gate := wxGuard(s, "sync")
+		defer gate.Close()
+		lockCtx, end := context.WithTimeout(ctx, 38*time.Second)
+		defer end()
+		if ok, e := gate.TryLockContext(lockCtx, 100*time.Millisecond); e != nil || !ok {
+			fmt.Fprintln(os.Stderr, "微信正在同步或配对，请稍后重试")
+			return 1
+		}
 		err = nativeLogin(ctx, store, s, []string{"--profile", device, "--timeout", "6m"})
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "未完成登录 · "+xFailure(err))
 		return 1
+	}
+	if err = wxEnsure(s, true); err != nil {
+		fmt.Fprintln(os.Stderr, "微信已登录，使用 x_chat session start 启动同步")
 	}
 	return 0
 }

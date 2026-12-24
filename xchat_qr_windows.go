@@ -61,7 +61,7 @@ func xPresentQR(ctx context.Context, cancel context.CancelFunc, bits [][]bool) e
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		name, _ := windows.UTF16PtrFromString("XChatLocalAccountLogin")
-		title, _ := windows.UTF16PtrFromString("x_chat   ·   微信扫码登录   /   请在手机确认平板登录")
+		title, _ := windows.UTF16PtrFromString("x_chat   ·   微信扫码登录   /   请在手机上核验设备后确认")
 		module, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW").Call(0)
 		white, _, _ := xGDI.NewProc("GetStockObject").Call(0)
 		black, _, _ := xGDI.NewProc("GetStockObject").Call(4)

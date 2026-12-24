@@ -1,25 +1,42 @@
-# x_chat · α_3
+# x_chat · X_WORK β
 
-[X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 06 / WeChat · Windows
+[X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 02 / Chat · Windows
 
-在终端搜索联系人和已同步的聊天记录，查看未读，进入一个对话收发消息。使用手机授权的独立微信会话，运行时不需要桌面微信、WeFlow、OCR 或额外的命令行进程。
+用 `x_chat`、`x_work chat` 或 `x_work 2` 打开统一聊天工作台。`x_chat --demo` 使用内存样例。原来的 `x_slack` 现在转发给同目录的 `x_chat.exe`。
 
-**发送行为已变更。** 在对话里输入 `send 正文` 或 `reply 03 正文` 后，回车就会发送。管道命令也默认发送一次。旧脚本如果只想预览，请在运行前加上 `--dry-run`。超时后请先核对回显，客户端不会自动重发。
+| 工作区 | 直接进入 | 连接 |
+| --- | --- | --- |
+| `1`、`2` | `x_chat -w 1`、`x_chat -w 2` | 按本机配置的顺序选择 Slack，使用 `x_chat -w 1 login` 或 `x_chat -w 2 login`。登录会核对团队 ID。 |
+| `3` | `x_work wechat` | `x_chat pair 3` 检查当前授权，失效时可重新扫码。 |
+| `4` | `x_work tg` | `x_chat tg login`，在 Telegram 的设备设置中连接桌面设备。 |
+| `5` | `x_work wa` | `x_chat wa login`，在 WhatsApp 的已关联设备中扫码。 |
 
-## 开始使用
+用 `x_chat pair`、`x_work pair` 或主页 **L** 打开固定登录菜单。可选 1–5，已登录的工作区也会显示。应用内可直接输入 `pair` 或 `pair 3`。首次输入手机号时带上国家码，输入内容隐藏。二维码、二步验证和设备确认只在本机和手机完成。`x_chat tg status`、`x_chat wa status` 核验当前绑定，`x_chat home --summary` 查看各来源统计。`x_chat home --offline --summary` 只检查本机数据。
 
-安装后可以运行 `x_chat`、`x_work chat` 或 `x_work 6`。首次运行请用手机扫码，核对设备并确认。这是非官方客户端，电脑模式可能让已登录的另一台电脑退出，平板模式也可能替换已有平板会话。
+打开工作台后，微信由一个后台进程负责收取消息。关闭前台后继续同步，断网后自动重连。服务端撤销授权时暂停同步，用 `x_chat pair 3` 在手机上重新确认。`x_chat session status` 查看状态与上次成功时间。`x_chat session stop` 暂停并关闭自动启动，`x_chat session start` 恢复，`x_chat session restart` 重启同步进程。
 
-```powershell
-x_chat login --window
-x_chat
-```
+在聊天命令行输入 `cd` 或 `cd ..` 逐层返回，`cd home` 直接回到 X_WORK。
 
-- `x_chat login --tablet --window` 使用单独的平板目录。两种设备都已登录时，请显式传入 `--desktop` 或 `--tablet`。
-- `x_chat login --renew --window` 重新授权原账号。请先正常退出同一设备的同步会话。
-- `x_chat --offline` 和 `x_chat tui --offline` 只浏览已同步记录。不会保存未读变更、发送消息或请求同步。
-- `x_chat status` 只显示本机统计。`x_chat sync --summary` 收取并核对本机记录。每个设备同时只允许一个在线读写会话。
-- `x_chat --no-color` 或 `NO_COLOR=1` 关闭主题颜色。`x_chat --help` 显示完整命令。
+## 统一工作台
+
+- `home` 展示跨工作区未读与最近收发，`unread` 只看未读。`search 文本` 搜索五个工作区的本机索引。`search --remote 文本` 还会向两个 Slack 工作区发送查询。缺少 `search:read` 时只能从可见会话补读部分历史。
+- 输入工作区编号后，使用 `ls`、`dm`、`contacts`、`open 1`、`cd #channel`、`pwd` 和 `back`。同名会话应按列表编号选择。`read 1` 查看消息，`more` 请求更早的记录。`Tab` 补全，Slack 中输入 `@` 后可用方向键选人。
+- 在 Telegram 和 WhatsApp 中，`contacts 关键词` 还能找没有对话记录的联系人。Telegram 读取当前账号的通讯录并在本机筛选。WhatsApp 查询已同步的联系人。使用 `open 01` 核对会话再输入正文。离线时只查已缓存会话。
+- `reply 1 正文 --dry-run` 只预览，并清除这一次引用。下一条普通消息发到当前会话。
+- **进入会话后，输入正文再按 Enter 就会发送。** `send 正文` 可以发送与命令同名的文本。`reply 1` 仅为下一条设置 Slack 线程或原生引用，`Esc` 取消。`reply 1 正文` 立即回复一次。`thread 1` 用于阅读，不会自动改变下一条的目标。Telegram 和 WhatsApp 引用视图只覆盖已加载的消息。
+- `react 1 👍`、`unreact 1 👍`、`edit 1 新正文` 等操作依平台而定。Slack 支持 `task @name YYYY-MM-DD 标题` 任务卡。`todo 1 [自定义标题]` 将当前消息关联到独立的 Todoist 列表。任务标题默认使用消息文本。
+- `vim N` 从微信文件消息下载可读文档，调用 `x_notion` 保存副本，尝试同步至账号中唯一的 `WeChatFile` 收藏页，然后在 Git Vim 只读打开。支持的文档类型见 [x_notion](https://github.com/Bowen-Xue-ac2/x_notion)。普通会话刷新不会上传文件。
+- `--offline` 只浏览本机记录。`--no-color` 或 `NO_COLOR=1` 禁用主题色。`Ctrl+Q` 退出。发送结果不明时请先核对原会话，客户端不会再次提交同一条发送命令。
+
+## 依赖和本机数据
+
+Slack 的 [连接配置和权限](https://github.com/Bowen-Xue-ac2/x_slack#connect-your-own-workspaces) 仍按工作区保存，兼容已有的脚本命令。微信使用手机授权的独立会话，运行时不需要桌面微信、WeFlow 或 OCR。电脑模式可能替换已登录的另一台电脑，平板模式也可能替换已有平板会话。
+
+Telegram 使用 [gotd/cli v0.12.1](https://github.com/gotd/cli/releases/tag/v0.12.1) 的 `engines\tg.exe`，WhatsApp 使用 [wacli v0.31.0](https://github.com/openclaw/wacli/releases/tag/v0.31.0) 的 `engines\wacli.exe`。两个路径相对于 `x_chat.exe`。请保留各自的许可证。原生引擎在 `%LOCALAPPDATA%\X_work\chat\devices` 下各自保存本机配置和会话。账号绑定及最近消息索引使用 DPAPI。引擎自身的会话文件和 WhatsApp 数据库依赖目录访问权限，不能假设都已加密。不要发布或共享这些目录。
+
+## 独立微信兼容视图
+
+运行 `x_chat wechat` 可进入原微信视图。以下搜索和命令表仅适用于此入口。
 
 ## 搜索和未读
 
@@ -65,12 +82,12 @@ x_chat check --to filehelper
 
 ## 从源码构建
 
-需要 Windows、PowerShell 7、Git 和 Go 1.25 或更新版本。在固定且可写的目录内构建。
+需要 Windows、PowerShell 7、Git 和 Go 1.26 或更新版本。在固定且可写的目录内构建。
 
 ```powershell
-.\build.ps1 test
-.\build.ps1 vet
-.\build.ps1 app
+.\build.ps1 test -HubRoot ..
+.\build.ps1 vet -HubRoot ..
+.\build.ps1 app -HubRoot ..
 .\out\x_chat.exe --version
 ```
 

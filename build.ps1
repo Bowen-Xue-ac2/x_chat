@@ -1,6 +1,7 @@
 param(
     [ValidateSet('app','test','vet','upstream')][string]$Target='app',
-    [string]$GoRoot
+    [string]$GoRoot,
+    [string]$HubRoot
 )
 $ErrorActionPreference='Stop'
 $commit='1d57a4017d6896983944cf026be496ec93bc314c'
@@ -83,6 +84,10 @@ $service=Read-XChatUpstream 'chat_service.go'
 $service=$service.Replace('seen := map[string]int{}','seen := map[[2]string]int{}').Replace('seen[m.ID]','seen[[2]string{m.Peer, m.ID}]')
 if(!$service.Contains('seen[[2]string{m.Peer, m.ID}]')){throw 'Unexpected snapshot format'}
 Set-XChatOverlayFile 'chat_service.go' $service
+$attachments=Read-XChatUpstream 'attachments.go'
+$attachments=$attachments.Replace('c.owner + "/" + m.ID','c.owner + "/" + m.Peer + "/" + m.ID')
+if(!$attachments.Contains('c.owner + "/" + m.Peer + "/" + m.ID')){throw 'Unexpected attachment key format'}
+Set-XChatOverlayFile 'attachments.go' $attachments
 $tui=Read-XChatUpstream 'tui.go'
 $tui=$tui.Replace('s, err := openNativeStore(store)','s, err := xOpenStore(store)').Replace('m.profileMenu = true','m.notice = "Use x_chat --desktop or x_chat --tablet from the terminal"')
 $tui=$tui.Replace('title := "WeChat"','title := "x_chat"').Replace('WeChat — %d unread','x_chat — %d unread').Replace('File Transfer','文件传输助手')
@@ -99,25 +104,51 @@ Set-XChatOverlayFile 'qr.go' $qr
 foreach($file in (Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'xchat*.go' -File)){
     $mapping[(Join-Path $ref $file.Name)]=$file.FullName
 }
+# vet needs a real working directory even when every file is overlaid.
+[void][IO.Directory]::CreateDirectory((Join-Path $ref 'internal\xslack'))
+foreach($file in (Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'slack') -Filter '*.go' -File)){
+    $mapping[(Join-Path $ref ("internal\xslack\"+$file.Name))]=$file.FullName
+}
+foreach($pkg in 'cli','console'){
+    $prefix="internal\xslack\$pkg"
+    [void][IO.Directory]::CreateDirectory((Join-Path $ref $prefix))
+    foreach($file in (Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot "slack\$pkg") -Filter '*.go' -File)){
+        $mapping[(Join-Path $ref "$prefix\$($file.Name)")]=$file.FullName
+    }
+}
+$mod=Join-Path $PSScriptRoot 'go.mod'
+if($HubRoot){
+    $hub=(Resolve-Path -LiteralPath $HubRoot).Path
+    if((Get-Content -LiteralPath (Join-Path $hub 'go.mod') -TotalCount 1) -ne 'module github.com/Bowen-Xue-ac2/x_work'){throw 'Expected X_WORK source directory'}
+    $mod=Join-Path $work 'beta.mod'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'go.mod') -Destination $mod -Force
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'go.sum') -Destination (Join-Path $work 'beta.sum') -Force
+    & $go mod edit "-replace=github.com/Bowen-Xue-ac2/x_work=$hub" $mod
+    if($LASTEXITCODE){throw 'Local X_WORK module unavailable'}
+}
 $overlay=Join-Path $work 'files.json'
 [IO.File]::WriteAllText($overlay,(@{Replace=$mapping}|ConvertTo-Json -Depth 4),$utf8)
 Push-Location -LiteralPath $ref
 try{
-    & $go mod verify
+    & $go mod verify -modfile $mod
     if($LASTEXITCODE){throw 'Go module verification failed'}
     if($Target -ne 'upstream'){
-        $inputs=& $go list -mod=readonly -overlay $overlay -buildvcs=false -f '{{range .GoFiles}}{{println .}}{{end}}' .
+        $inputs=& $go list -mod=readonly -modfile $mod -overlay $overlay -buildvcs=false -f '{{range .GoFiles}}{{println .}}{{end}}' .
         if($LASTEXITCODE -or 'xchat_main.go' -notin $inputs -or 'xchat_desk.go' -notin $inputs){throw 'Go did not load the x_chat overlay'}
     }
     switch($Target){
-        'test' {& $go test -mod=readonly -overlay $overlay -count=1 -run '^TestXChat' -v .}
+        'test' {
+            & $go test -mod=readonly -modfile $mod -overlay $overlay -count=1 ./internal/xslack ./internal/xslack/cli ./internal/xslack/console
+            if($LASTEXITCODE){throw 'x_chat Slack tests failed'}
+            & $go test -mod=readonly -modfile $mod -overlay $overlay -count=1 -run '^TestXChat' -v .
+        }
         'upstream' {& $go test -mod=readonly -count=1 .}
-        'vet' {& $go vet -mod=readonly -overlay $overlay .}
+        'vet' {& $go vet -mod=readonly -modfile $mod -overlay $overlay . ./internal/xslack ./internal/xslack/cli ./internal/xslack/console}
         default {
             $candidate=Join-Path $work 'x_chat-build.exe'
             $base=Join-Path $PSScriptRoot '.local'
             $ldflags='-s -w -X "main.xPrivateBase='+$base+'"'
-            & $go build -mod=readonly -overlay $overlay -trimpath -buildvcs=false -ldflags $ldflags -o $candidate .
+            & $go build -mod=readonly -modfile $mod -overlay $overlay -trimpath -buildvcs=false -ldflags $ldflags -o $candidate .
             if($LASTEXITCODE){throw 'x_chat build failed'}
             $mainSource=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'xchat_main.go'))
             $version=[regex]::Match($mainSource,'(?m)^const xVersion = "([^"]+)"').Groups[1].Value

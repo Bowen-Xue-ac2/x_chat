@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Bowen-Xue-ac2/x_work/desk"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/term"
 	"github.com/muesli/termenv"
 )
 
-const xVersion = "α_3"
+const xVersion = "β"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -108,6 +109,15 @@ func xDeviceStore(o xFlags) (Store, error) {
 	return s, nil
 }
 func xRun(ctx context.Context, args []string) int {
+	if len(args) > 0 && args[0] == "session" {
+		return xSessionCommand(ctx, args[1:])
+	}
+	if code, handled := runWorkChat(ctx, args); handled {
+		return code
+	}
+	if len(args) > 0 && args[0] == "wechat" {
+		args = args[1:]
+	}
 	o, err := xParse(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -151,11 +161,33 @@ func xRun(ctx context.Context, args []string) int {
 		return 2
 	}
 	interactive := o.cmd == "" || o.cmd == "tui" || o.cmd == "chat"
-	a, err := xAccountFor(s, o.cmd == "sync" || o.cmd == "send" || interactive && !o.offline)
+	if o.cmd == "sync" {
+		if n, e := xOpenStore(s); e == nil && wxRunning(n) {
+			return wxRequest(ctx, n)
+		}
+	}
+	a, err := xAccountFor(s, o.cmd == "sync")
 	if err != nil {
 		return xReport(err)
 	}
-	defer a.close()
+	goHome := false
+	defer func() {
+		a.close()
+		if goHome {
+			_ = desk.ReturnHome(false, o.plain || os.Getenv("NO_COLOR") != "")
+		}
+	}()
+	if interactive && !o.offline {
+		// The compatibility TUI has a single drafts file. It no longer owns
+		// the server cursor and never blocks other clients from syncing.
+		g := wxGuard(a.store, "legacy-drafts")
+		if ok, e := g.TryLock(); e != nil || !ok {
+			g.Close()
+			fmt.Fprintln(os.Stderr, "微信独立视图已打开 · 可使用 x_chat -w 3")
+			return 1
+		}
+		defer g.Close()
+	}
 	if o.cmd == "check" {
 		return xCheck(a, o.tail)
 	}
@@ -172,20 +204,25 @@ func xRun(ctx context.Context, args []string) int {
 		}
 		screen := &xScreen{book: book, color: !o.plain, device: a.device, offline: o.offline}
 		if o.cmd != "" {
-			return xFullscreen(ctx, a, screen, "")
+			code := xFullscreen(ctx, a, screen, "")
+			goHome = screen.toHub
+			return code
 		}
 		var sender xTransport
 		var fetch func(context.Context) xPull
 		if !o.offline {
 			sender = a.service
-			fetch = func(c context.Context) xPull { return xDrain(c, a.service, 4) }
+			fetch = wxSharedPull(a)
 		}
 		full, err := xLine(screen, fetch, sender).launch(ctx)
+		goHome = screen.toHub
 		if err != nil {
 			return xReport(err)
 		}
 		if full {
-			return xFullscreen(ctx, a, screen, screen.peer)
+			code := xFullscreen(ctx, a, screen, screen.peer)
+			goHome = screen.toHub
+			return code
 		}
 		return 0
 	}

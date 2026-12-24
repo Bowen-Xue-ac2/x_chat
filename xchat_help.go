@@ -5,10 +5,12 @@ import "strings"
 func xUsage(plain bool) string {
 	v := xScreen{color: !plain, book: &xBook{owner: "active"}}
 	var lines []string
-	lines = append(lines, "", v.title("x_chat  "+xVersion+"   /   微信"), "")
+	lines = append(lines, "", v.title("x_chat  "+xVersion+"   /   Slack · 微信 · Telegram · WhatsApp"), workGuide, "", "  x_chat --demo   ·   x_chat -w 1   ·   x_chat -w 2 login   ·   x_chat home --summary", "  x_chat pair   ·   x_chat -w 4 login   ·   x_chat -w 5 status", "  x_chat wechat   ·   微信独立兼容视图", "")
 	for _, row := range [][2]string{
+		{"x_chat pair [1|2|3|4|5]", "统一登录入口 · 3 微信 · 4 Telegram · 5 WhatsApp"},
+		{"x_chat session status|start|stop|restart", "微信常驻同步 · stop 后保持停用，直到 start"},
 		{"x_chat  /  x_work chat", "搜索联系人和聊天记录 · 未读集合 · 持续收取"},
-		{"x_chat tui  /  x_chat chat", "全屏搜索与单一对话 · 查看对话底部时同步已读"},
+		{"x_chat tui  /  x_chat chat", "统一工作台 · 查看对话底部时同步本地已读"},
 		{"x_chat --offline  /  x_chat tui --offline", "仅浏览本机消息"},
 		{"x_chat login --window", "手机微信扫码确认。默认电脑模式，可能替换原桌面登录"},
 		{"x_chat login --tablet --window", "使用独立平板目录。可能替换原平板登录"},

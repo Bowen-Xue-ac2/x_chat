@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"strings"
 
@@ -158,7 +159,59 @@ func (b *xBook) restore(store nativeStore, writable bool) error {
 		}
 	}
 	if writable {
-		b.writeInbox = func(i xInbox) error { return store.save("inbox.json", i) }
+		before := maps.Clone(b.inbox.Archive)
+		base := maps.Clone(b.inbox.Read)
+		b.writeInbox = func(i xInbox) error {
+			guard := wxGuard(store, "inbox")
+			defer guard.Close()
+			if err := guard.Lock(); err != nil {
+				return err
+			}
+			var latest xInbox
+			err := store.load("inbox.json", &latest)
+			if err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if err == nil && latest.Owner == i.Owner {
+				if latest.Read == nil || latest.Archive == nil {
+					return errors.New("invalid private inbox record")
+				}
+				// Merge just this window's changes. A stale window must not
+				// roll back another window's read or archive decisions.
+				for id, mark := range i.Read {
+					if mark != base[id] && mark.Timestamp >= latest.Read[id].Timestamp {
+						if mark.Timestamp == latest.Read[id].Timestamp {
+							if t := b.threads[id]; t != nil {
+								old, ok := t.index[latest.Read[id].ID]
+								cur, exists := t.index[mark.ID]
+								if ok && (!exists || cur < old) {
+									continue
+								}
+							}
+						}
+						latest.Read[id] = mark
+					}
+				}
+				for id := range before {
+					if _, ok := i.Archive[id]; !ok {
+						delete(latest.Archive, id)
+					}
+				}
+				for id, v := range i.Archive {
+					if old, ok := before[id]; !ok || old != v {
+						latest.Archive[id] = v
+					}
+				}
+				i = latest
+			}
+			if err := store.save("inbox.json", i); err != nil {
+				return err
+			}
+			before = maps.Clone(i.Archive)
+			base = maps.Clone(i.Read)
+			b.inbox = i
+			return nil
+		}
 		return b.flush()
 	}
 	return nil

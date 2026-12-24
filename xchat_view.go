@@ -10,6 +10,7 @@ import (
 )
 
 type xScreen struct {
+	toHub   bool
 	book    *xBook
 	width   int
 	color   bool
