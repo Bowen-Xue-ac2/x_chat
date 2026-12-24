@@ -1,0 +1,12 @@
+# Only the launcher, original Go source, tests and build instructions are public.
+/*
+!/.gitignore
+!/README.md
+!/build.ps1
+!/xchat*.go
+!/windows/
+/windows/*
+!/windows/x_chat.cmd
+!/windows/x_chat.ps1
+/.local/
+/out/
