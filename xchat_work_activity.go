@@ -406,8 +406,9 @@ func (m *workChat) mobileFeed(ctx context.Context, n int, since time.Time) desk.
 	s.merge(list)
 	// The live device may have a different view if another x_chat is open.
 	// This process never advances Seen or marks conversations as read.
-	for peer, items := range s.Messages {
-		left := s.Rooms[peer].Unread
+	for peer := range s.Messages {
+		room, items := s.visibleRoom(n, peer)
+		left := room.Unread
 		for i := len(items) - 1; i >= 0; i-- {
 			v := items[i]
 			if v.Stamp < since.Unix() {

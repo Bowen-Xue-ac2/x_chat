@@ -1,5 +1,7 @@
 # x_chat · X_WORK β
 
+在会话中直接输入文字并回车发送。用 `vim` 打开多行编辑器，`:wq` 只保存草稿。输入框中按 Ctrl+S 也可保存。`drafts` 只列出当前账号和会话的草稿。用 `recover ID` 阅读，`vim-draft ID` 另存修改，`send-draft ID` 发送。未确认送达时先核对聊天记录。`vim N` 仍用于阅读微信附件。
+
 [X_WORK](https://github.com/Bowen-Xue-ac2/x_work) · 02 / Chat · Windows
 
 用 `x_chat`、`x_work chat` 或 `x_work 2` 打开统一聊天工作台。`x_chat --demo` 使用内存样例。原来的 `x_slack` 现在转发给同目录的 `x_chat.exe`。

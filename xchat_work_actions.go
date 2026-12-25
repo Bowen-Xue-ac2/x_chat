@@ -32,15 +32,68 @@ func (m *workChat) action(f func(context.Context) (func(), error)) tea.Cmd {
 		return workDone{done, e}
 	}
 }
-func (m *workChat) selectWS(arg string) tea.Cmd {
+func (m *workChat) workspaceID(arg string) int {
+	arg = strings.ToLower(strings.TrimSpace(arg))
+	switch arg {
+	case "wx", "wechat", "weixin", "微信":
+		return 3
+	case "s1", "slack1":
+		return 1
+	case "s2", "slack2":
+		return 2
+	}
+	if slot := deviceSlot(arg); slot != 0 {
+		return slot
+	}
+	if arg == "" {
+		return 0
+	}
 	for n := 1; n <= lastWorkspace; n++ {
-		if arg == strconv.Itoa(n) || strings.EqualFold(arg, m.space(n)) || n >= telegramSlot && deviceSlot(arg) == n || n < 3 && m.spaces[n] != nil && strings.EqualFold(arg, m.spaces[n].Team) {
-			m.navigate(n, "ls", "")
-			m.notice = "ls · open N · home"
-			return m.refresh(n, false)
+		if arg == strconv.Itoa(n) || strings.EqualFold(arg, m.space(n)) || n < 3 && m.spaces[n] != nil && strings.EqualFold(arg, m.spaces[n].Team) {
+			return n
 		}
 	}
-	return m.fail("选择 1 / 2 / 3 / 4 / 5")
+	return 0
+}
+
+func (m *workChat) selectWS(arg string) tea.Cmd {
+	if arg == "" {
+		var lines []string
+		for i := 1; i <= lastWorkspace; i++ {
+			label := fmt.Sprintf("  F%d   ws %d   %s", i, i, m.space(i))
+			if i == m.ws {
+				label += "  ← 当前"
+			}
+			lines = append(lines, label)
+		}
+		m.show(strings.Join(lines, "\n"))
+		return m.fail("输入 1–5 切换工作区 · Esc 返回")
+	}
+	n := m.workspaceID(arg)
+	if n == 0 {
+		return m.fail("选择 1 / 2 / 3 / 4 / 5 · ws 查看工作区")
+	}
+	return m.switchWorkspace(n)
+}
+
+func (m *workChat) switchWorkspace(n int) tea.Cmd {
+	// A foreground command owns the current peer until its completion callback runs.
+	if m.loading {
+		m.pendingWS = n
+		return nil
+	}
+	saving := m.view == "topic" && strings.TrimSpace(m.field.Value()) != ""
+	if saving && !m.keepInput() {
+		return nil
+	}
+	m.field.Reset()
+	m.choices, m.frozen = nil, nil
+	m.prev = ""
+	m.navigate(n, "ls", "")
+	if !saving {
+		m.notice = fmt.Sprintf("%d %s · open N 进入会话 · ws 切换", n, m.space(n))
+	}
+	return m.refresh(n, false)
 }
 func (m *workChat) openPeer(k workKey, thread string) tea.Cmd {
 	if k.ws < 1 || k.ws > lastWorkspace || k.peer == "" {
@@ -270,6 +323,10 @@ func (m *workChat) dispatchPost(text string, card bool) tea.Cmd {
 	if dry {
 		return m.fail("预览 · " + m.space(n) + " / " + m.channel(workKey{ws: n, peer: peer}) + " · 未发送")
 	}
+	return m.postCheckpoint(text, card, reply, nil)
+}
+func (m *workChat) postText(text string, card bool, reply workKey) tea.Cmd {
+	n, peer := m.ws, m.peer
 	if n >= telegramSlot {
 		return m.mobilePost(text, reply)
 	}
@@ -304,6 +361,9 @@ func (m *workChat) dispatchPost(text string, card bool) tea.Cmd {
 				r = chatSendResult{Peer: peer, Accepted: true, Message: native.Message{ID: strconv.FormatInt(time.Now().UnixNano(), 10), From: d.owner, Peer: peer, Outgoing: true, Timestamp: uint32(time.Now().Unix()), Type: 1, Text: body}}
 			} else {
 				r = xDispatch(ctx, account.service, d.owner, peer, d)
+			}
+			if !r.Accepted {
+				return nil, errors.New(xSendNotice(r))
 			}
 			return func() {
 				m.notice = xSendNotice(r)
@@ -433,21 +493,32 @@ func (m *workChat) rowOrigin(row workRow) (string, todo.Origin, error) {
 	return title, src, nil
 }
 func (m *workChat) tasks(tail string) tea.Cmd {
-	if m.offline {
-		if tail != "" && tail != "list" && tail != "ls" {
-			return m.fail("offline")
-		}
-		m.show(m.rail.State.List())
-		return nil
-	}
+	args := strings.Fields(tail)
 	seen, b := m.rail.State, m.rail.Board
 	if m.frozen != nil {
 		seen = *m.frozen
 	}
+	if ref, ok := todo.DetailRef(args); ok {
+		if ref == "" {
+			return m.fail("todo open T01")
+		}
+		m.rail.TaskCommand("todo open "+ref, seen, false)
+		return nil
+	}
+	if m.offline {
+		if tail != "" && tail != "list" && tail != "ls" {
+			return m.fail("offline")
+		}
+		m.taskList = &seen
+		m.show(seen.List())
+		return nil
+	}
 	if b == nil {
 		return m.fail(todo.ErrLogin.Error())
 	}
-	args := strings.Fields(tail)
+	if m.view == "page" && m.taskList != nil && strings.HasPrefix(strings.TrimSpace(m.page), "◆  Todoist ·") {
+		seen = *m.taskList
+	}
 	var title string
 	var src todo.Origin
 	var err error
@@ -461,6 +532,7 @@ func (m *workChat) tasks(tail string) tea.Cmd {
 		}
 		return func() {
 			m.rail.State = result
+			m.taskList = &result
 			m.rail.Alert = ""
 			if len(args) == 0 || args[0] == "ls" || args[0] == "list" {
 				m.show(result.List())

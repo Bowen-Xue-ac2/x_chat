@@ -37,6 +37,44 @@ func TestXChatWorkReplyPreview(t *testing.T) {
 	}
 }
 
+func TestXChatWorkMetaAIInboundOnly(t *testing.T) {
+	const peer = "assistant@bot"
+	raw := []byte(`{"messages":[
+		{"ChatJID":"assistant@bot","ChatName":"Meta AI","MsgID":"1","FromMe":true,"Text":"my task"},
+		{"ChatJID":"assistant@bot","ChatName":"Meta AI","MsgID":"2","Text":"automated reply"},
+		{"ChatJID":"other@bot","ChatName":"Another bot","MsgID":"3","Text":"other reply"},
+		{"ChatJID":"chat@g.us","ChatName":"Meta AI","MsgID":"4","Text":"group reply"}
+	],"page":{"next_cursor":"next"}}`)
+	list, cursor, err := parseMobileHistory(whatsappSlot, "", raw)
+	if err != nil || cursor != "next" || len(list) != 3 || !list[0].Mine || list[1].ID != "3" || list[2].ID != "4" {
+		t.Fatalf("unexpected history: %v %s %v", list, cursor, err)
+	}
+	m := workFake(t)
+	m.ws, m.peer, m.view = whatsappSlot, peer, "topic"
+	s := m.mobile[whatsappSlot]
+	s.Rooms = map[string]mobileContact{peer: {ID: peer, Name: "Meta AI", Last: 100, Unread: 7, Preview: "old reply"}}
+	s.Messages = map[string][]mobileMessage{peer: {{ID: "1", Peer: peer, Stamp: 10, Text: "my task", Mine: true}, {ID: "2", Peer: peer, Stamp: 100, Text: "old reply"}}}
+	s.merge([]mobileMessage{{ID: "3", Peer: peer, Stamp: 101, Text: "new reply"}})
+	if len(s.Messages[peer]) != 2 || s.Messages[peer][1].ID != "2" {
+		t.Fatal("changed existing history or stored incoming reply")
+	}
+	if len(s.listing(whatsappSlot, "unread", "")) != 0 || len(s.listing(whatsappSlot, "all", "old reply")) != 0 {
+		t.Fatal("reply leaked into unread or search")
+	}
+	rows := s.listing(whatsappSlot, "ls", "")
+	if len(rows) != 1 || rows[0].when != 10 || rows[0].unread != 0 || rows[0].body != "my task" {
+		t.Fatal("preview or sort order changed")
+	}
+	m.rebuild()
+	if len(m.rows) != 1 || m.rows[0].body != "my task" {
+		t.Fatal("received a reply")
+	}
+	cmdForTest(t, m, "another task")
+	if len(m.rows) != 2 || !m.rows[1].outgoing || m.rows[1].body != "another task" {
+		t.Fatal("blocked demo send")
+	}
+}
+
 func TestXChatWorkMobile(t *testing.T) {
 	m := workFake(t)
 	for n := 4; n <= 5; n++ {

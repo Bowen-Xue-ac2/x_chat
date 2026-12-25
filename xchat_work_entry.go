@@ -223,16 +223,12 @@ func runWorkChat(ctx context.Context, argv []string) (int, bool) {
 		return 0, true
 	}
 	if alias != "" {
-		for i := 1; i <= lastWorkspace; i++ {
-			if alias == strconv.Itoa(i) || strings.EqualFold(alias, m.space(i)) || i >= telegramSlot && deviceSlot(alias) == i || i <= 2 && m.spaces[i] != nil && alias == m.spaces[i].Team {
-				m.navigate(i, "ls", "")
-				break
-			}
-		}
-		if m.ws == 0 {
+		slot := m.workspaceID(alias)
+		if slot == 0 {
 			fmt.Fprintln(os.Stderr, "unknown workspace")
 			return 2, true
 		}
+		m.navigate(slot, "ls", "")
 	}
 	if !tty {
 		fmt.Println(strings.Join(m.renderRows(100), "\n"))

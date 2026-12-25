@@ -30,7 +30,7 @@ require (
 require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.3.0
-	github.com/Bowen-Xue-ac2/x_work v0.0.0-20261224130538-1191d31e94cf
+	github.com/Bowen-Xue-ac2/x_work v0.0.0-20261225011507-3cf6edcf6d48
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/c-bata/go-prompt v0.2.6

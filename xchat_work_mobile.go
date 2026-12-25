@@ -14,6 +14,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/Bowen-Xue-ac2/x_work/desk"
 )
 
 type mobileContact struct {
@@ -132,6 +133,11 @@ func (s *mobileState) merge(list []mobileMessage) {
 		if v.ID == "" || v.Peer == "" {
 			continue
 		}
+		// Some history pages omit the chat name. Use the verified directory
+		// as a second check before merging new inbound messages.
+		if !v.Mine && desk.IsWhatsAppMetaAI(v.Peer, s.Rooms[v.Peer].Name) {
+			continue
+		}
 		byID, ok := groups[v.Peer]
 		if !ok {
 			byID = map[string]mobileMessage{}
@@ -191,18 +197,36 @@ func (s *mobileState) row(n int, m mobileMessage) workRow {
 	}
 	return workRow{workKey: workKey{n, m.Peer, m.ID}, root: m.Reply, name: s.label(m.Peer), from: from, body: m.Text, when: m.Stamp, outgoing: m.Mine}
 }
+
+// Keep pre-existing history intact. Derive the preview, sort time and
+// unread indicator from visible messages, even for a cached conversation.
+func (s *mobileState) visibleRoom(n int, peer string) (mobileContact, []mobileMessage) {
+	c, list := s.Rooms[peer], s.Messages[peer]
+	if n != whatsappSlot || !desk.IsWhatsAppMetaAI(peer, c.Name) {
+		return c, list
+	}
+	c.Last, c.Preview, c.Unread = 0, "", 0
+	var own []mobileMessage
+	for _, msg := range list {
+		if msg.Mine {
+			own = append(own, msg)
+			c.Last, c.Preview = msg.Stamp, msg.Text
+		}
+	}
+	return c, own
+}
 func (s *mobileState) listing(n int, mode, q string) []workRow {
 	if s == nil {
 		return nil
 	}
 	words := xTokens(q)
 	var rows []workRow
-	for id, c := range s.Rooms {
+	for id := range s.Rooms {
+		c, messages := s.visibleRoom(n, id)
 		personal := c.Kind == "user" || c.Kind == "dm" || c.Kind == "direct" || strings.HasSuffix(id, "@s.whatsapp.net") || strings.HasSuffix(id, "@lid")
 		if (mode == "dm" || mode == "contacts") && !personal || mode == "channels" && personal || mode == "archive" && !c.Archived || c.Archived && mode != "archive" && mode != "all" && mode != "home" {
 			continue
 		}
-		messages := s.Messages[id]
 		if mode == "all" {
 			for _, v := range messages {
 				if xContains(v.Text+" "+v.From, words) {
@@ -381,6 +405,9 @@ func parseMobileHistory(n int, peer string, raw []byte) ([]mobileMessage, string
 			return nil, "", errors.New("WhatsApp 会话标识不匹配")
 		}
 		if v.ChatJID == "" || v.MsgID == "" {
+			continue
+		}
+		if !v.FromMe && desk.IsWhatsAppMetaAI(v.ChatJID, v.ChatName) {
 			continue
 		}
 		body := v.Text

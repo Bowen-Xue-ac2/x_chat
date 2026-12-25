@@ -15,13 +15,15 @@ import (
 
 const workGuide = `X_WORK β   /   x_chat
   1 · 2  Slack   3 微信   4 Telegram   5 WhatsApp
+  ws            查看工作区 · ws 2 · cd /3 · ws tg · ws wa
+  F1–F5         随时切换，也可点击顶部标签或输入 1–5
   pair [1-5]    登录与配对 · pair 3 微信
   session       微信后台 status / start / stop / restart
   ls            列出所选工作区的会话
   home          全局未读与最近收发
   search 词     五个工作区的本地索引
   search --remote 词   同时向两个 Slack 发送搜索词
-  open N        进入结果或会话，也可 cd #channel
+  open N        进入第 N 项 · cd 1–5 切换工作区 · cd #channel 进入频道
   dm @user      打开私信，dm 列出私信
   输入正文       发送到当前会话，send 正文 可发送保留字
   reply N       下一条发到该线程或引用消息，Esc 取消
@@ -32,8 +34,11 @@ const workGuide = `X_WORK β   /   x_chat
   link N        people · emoji · permissions · more
   contacts [词]  查询当前通讯录 · open N 打开私聊
   archive [N]   unarchive N · vim N
+  vim          编写多行草稿 · :wq 仅保存 · Ctrl+S 保存输入
+  drafts       recover ID · vim-draft ID · send-draft ID
   todo N [标题]  将消息标为 Todoist 待办
   todo          add 标题 · done T01 · undo · sync
+  todo T01      查看待办详情 · F8 浏览 · 点击右栏
   back          cd .. · PgUp/PgDn · Ctrl+Home/End
   cd 或 cd ..   返回上一级 · cd home 回 X_WORK
   Tab 补全       @ 选择成员 · ↑↓ 选择 · Ctrl+Q 退出`
@@ -44,6 +49,17 @@ func (m *workChat) dispatch(line string) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	seen := m.rail.State
+	if m.frozen != nil {
+		seen = *m.frozen
+	}
+	inTasks := m.view == "page" && m.taskList != nil && strings.HasPrefix(strings.TrimSpace(m.page), "◆  Todoist ·")
+	if inTasks {
+		seen = *m.taskList
+	}
+	if m.rail.TaskCommand(line, seen, inTasks) {
+		return nil
+	}
 	if nav := desk.Navigate(line); nav != desk.Stay {
 		m.reply = workKey{}
 		if nav == desk.Home || m.ws == 0 && m.view == "home" {
@@ -63,7 +79,7 @@ func (m *workChat) dispatch(line string) tea.Cmd {
 		if tail == "" {
 			return m.selectWS(cmd)
 		}
-	case "use", "ws", "workspace", "switch":
+	case "use", "ws", "workspace", "switch", "-w", "--workspace":
 		return m.selectWS(tail)
 	case "home", "workspaces", "~":
 		m.navigate(0, "home", "")
@@ -135,6 +151,12 @@ func (m *workChat) dispatch(line string) tea.Cmd {
 		if tail == "~" || tail == "/" {
 			m.navigate(0, "home", "")
 			return nil
+		}
+		if cmd == "cd" {
+			dest := strings.TrimPrefix(tail, "/")
+			if strings.HasPrefix(tail, "/") || m.workspaceID(dest) != 0 {
+				return m.selectWS(dest)
+			}
 		}
 		return m.open(tail)
 	}
@@ -214,7 +236,12 @@ func (m *workChat) dispatch(line string) tea.Cmd {
 	case "link", "edit", "react", "unreact", "emoji", "permissions", "people", "who":
 		return m.slackTools(cmd, tail)
 	case "file", "vim":
+		if cmd == "vim" && tail == "" {
+			return m.composeVim("", chatReference{Reply: m.reply.id})
+		}
 		return m.file(tail)
+	case "drafts", "recover", "send-draft", "vim-draft":
+		return m.savedMessage(cmd, tail)
 	case "login", "logout", "setup", "post", "pin", "delete", "rm", "upload", "download", "history", "members", "mark", "send!", "--dry-run", "apply", "clear":
 		return m.fail("命令未执行 · help · 用 send 发送命令字")
 	}
@@ -266,15 +293,38 @@ func (m *workChat) suggest(explicit bool) {
 		}
 	} else if explicit {
 		terms := []string{"home", "ls", "open", "cd", "search", "reply", "thread", "dm", "send", "contacts", "people", "emoji", "permissions", "react", "unreact", "edit", "link", "sync", "archive", "unarchive", "more", "vim", "todo", "unread", "help", "quit"}
-		if last > 0 && strings.HasPrefix(text, "cd ") {
-			terms = []string{"..", "home", "~"}
-		} else if last == 0 {
-			terms = append(terms, "pair", "session")
+		verb, _ := xWords(text)
+		switch strings.TrimPrefix(verb, "/") {
+		case "cd", "ws", "workspace", "use", "switch", "-w", "--workspace":
+			if last > 0 {
+				terms = nil
+				if verb == "cd" {
+					terms = []string{"..", "home", "~"}
+				}
+				for i := 1; i <= lastWorkspace; i++ {
+					terms = append(terms, fmt.Sprint(i), m.space(i))
+				}
+			}
+		}
+		if last == 0 {
+			terms = append(terms, "ws", "switch", "workspace", "use", "pair", "session", "drafts", "recover", "vim-draft", "send-draft")
 		} else if last > 0 && strings.HasPrefix(text, "todo ") {
-			terms = []string{"add", "done", "undo", "sync", "ls"}
+			terms = []string{"open", "add", "done", "undo", "sync", "ls"}
+		}
+		if last > 0 && (verb == "cd" || verb == "todo") {
+			seen := m.rail.State
+			if m.frozen != nil {
+				seen = *m.frozen
+			}
+			if m.view == "page" && m.taskList != nil && strings.HasPrefix(strings.TrimSpace(m.page), "◆  Todoist ·") {
+				seen = *m.taskList
+			}
+			for i := range seen.Items {
+				terms = append(terms, fmt.Sprintf("T%02d", i+1))
+			}
 		}
 		for _, a := range terms {
-			if strings.HasPrefix(a, word) {
+			if strings.HasPrefix(strings.ToLower(a), word) {
 				m.choices = append(m.choices, a)
 			}
 		}
@@ -314,6 +364,13 @@ func (m *workChat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cmd, ok := m.rail.Handle(msg); ok {
 		return m, cmd
 	}
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.Mod == 0 && key.Code >= tea.KeyF1 && key.Code <= tea.KeyF5 {
+		m.rail.CloseTasks()
+		return m, m.switchWorkspace(int(key.Code-tea.KeyF1) + 1)
+	}
+	if !m.loading && m.rail.TaskInput(msg, m.width, m.height, m.frozen) {
+		return m, nil
+	}
 	switch v := msg.(type) {
 	case pairHome:
 		m.toHub = true
@@ -336,10 +393,36 @@ func (m *workChat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case workDone:
 		m.loading = false
+		pending := m.pendingWS
+		m.pendingWS = 0
 		if v.err != nil {
 			m.notice = todo.Clean(v.err.Error())
 		} else if v.apply != nil {
 			v.apply()
+		}
+		if pending != 0 && v.err == nil {
+			return m, m.switchWorkspace(pending)
+		}
+		return m, nil
+	case tea.MouseClickMsg:
+		if v.Button == tea.MouseLeft && v.Y >= 3 && v.Y < m.height-3 && m.view == "page" && m.taskList != nil && strings.HasPrefix(strings.TrimSpace(m.page), "◆  Todoist ·") {
+			w, _ := desk.Columns(m.width)
+			rows := m.renderRows(w)
+			i := m.scroll + v.Y - 3
+			if i < len(rows) && v.X < w {
+				fields := strings.Fields(rows[i])
+				if len(fields) > 0 && todo.TaskRef(fields[0]) {
+					m.rail.TaskCommand(fields[0], *m.taskList, true)
+				}
+			}
+			return m, nil
+		}
+		if v.Button == tea.MouseLeft && v.Y == 0 && m.height >= 9 && m.width >= 30 {
+			w, _ := desk.Columns(m.width)
+			_, slot := m.workspaceBar(w, v.X)
+			if slot != 0 {
+				return m, m.switchWorkspace(slot)
+			}
 		}
 		return m, nil
 	case tea.MouseWheelMsg:
@@ -358,7 +441,13 @@ func (m *workChat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch k {
+		case "ctrl+s":
+			m.keepInput()
+			return m, nil
 		case "ctrl+q":
+			if !m.keepInput() {
+				return m, nil
+			}
 			return m, tea.Quit
 		case "ctrl+c", "esc":
 			if len(m.choices) > 0 {
@@ -424,6 +513,10 @@ func (m *workChat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.field.Reset()
 			m.choices = nil
 			run := m.dispatch(line)
+			if run == nil && m.view == "topic" && m.field.Value() == "" && (strings.HasPrefix(m.notice, "离线模式未发送") || strings.HasPrefix(m.notice, "草稿保存失败") || strings.HasPrefix(m.notice, "无法核验草稿账号")) {
+				m.field.SetValue(line)
+				m.field.CursorEnd()
+			}
 			m.frozen = nil
 			return m, run
 		}
@@ -507,33 +600,54 @@ func (m *workChat) renderRows(w int) []string {
 	}
 	return lines
 }
+
+// Draw and hit-test using terminal cell widths, including CJK labels.
+func (m *workChat) workspaceBar(w, click int) (string, int) {
+	head := desk.Paint(m.color, "1;38;5;219", "x_chat β ")
+	var labels [lastWorkspace + 1]string
+	width := ansi.StringWidth(head)
+	for n := 1; n <= lastWorkspace; n++ {
+		status := " "
+		if m.status[n] != "" {
+			status = "!"
+		} else if m.polling[n] {
+			status = "·"
+		}
+		labels[n] = fmt.Sprintf("%d %s%s", n, m.space(n), status)
+		width += ansi.StringWidth(labels[n]) + 2
+	}
+	if width > w {
+		head = ""
+		for n := 1; n <= lastWorkspace; n++ {
+			labels[n] = fmt.Sprintf("%d %s", n, [...]string{"", "S1", "S2", "WX", "TG", "WA"}[n])
+		}
+	}
+	hit := 0
+	for n := 1; n <= lastWorkspace; n++ {
+		style := "1;38;5;" + mobileTones[n]
+		left, right := " ", " "
+		if n == m.ws {
+			style += ";7"
+			left, right = "[", "]"
+		}
+		start := ansi.StringWidth(head)
+		head += desk.Paint(m.color, style, left+labels[n]+right)
+		if click >= start && click < ansi.StringWidth(head) {
+			hit = n
+		}
+	}
+	return head, hit
+}
 func (m *workChat) View() tea.View {
+	if v, ok := m.rail.TaskView(m.width, m.height, m.color); ok {
+		return v
+	}
 	if m.height < 9 || m.width < 30 {
 		return desk.Frame("Enlarge terminal · Ctrl+Q", nil, 0, m.width, m.height)
 	}
 	m.size()
 	w, right := desk.Columns(m.width)
-	chips := []string{}
-	for n := 1; n <= lastWorkspace; n++ {
-		label := fmt.Sprintf("%d %s", n, m.space(n))
-		if w < 84 {
-			label = fmt.Sprint(n, " ", []string{"", "S1", "S2", "微信", "TG", "WA"}[n])
-		}
-		if m.status[n] != "" {
-			label += " !"
-		} else if m.polling[n] {
-			label += " ·"
-		}
-		style := "1;38;5;" + mobileTones[n]
-		if n == m.ws {
-			style += ";7"
-		}
-		chips = append(chips, desk.Paint(m.color, style, " "+label+" "))
-	}
-	head := desk.Paint(m.color, "1;38;5;219", "x_chat β ") + strings.Join(chips, " ")
-	if ansi.StringWidth(head) > w {
-		head = "1 S1  2 S2  3 WX  4 TG  5 WA"
-	}
+	head, _ := m.workspaceBar(w, -1)
 	info := m.view
 	if m.view == "home" {
 		info = "未读优先 / 最近收发 · search 全局搜索"
@@ -572,9 +686,9 @@ func (m *workChat) View() tea.View {
 	for len(rows) < m.height-3 {
 		rows = append(rows, "")
 	}
-	hint := "1–5 切换 · open N · cd .. · cd home · pair · help"
+	hint := "F1–F5 / ws N 切换 · open N · cd .. · cd home · pair · help"
 	if m.view == "topic" {
-		hint = "Enter 发送 · reply N 引用 · cd .. · cd home"
+		hint = "F1–F5 切换 · Enter 发送 · reply N 引用 · cd .. · cd home"
 	}
 	if right == 0 {
 		hint = fmt.Sprintf("Todoist %d · ", len(m.rail.State.Items)) + hint
@@ -583,7 +697,10 @@ func (m *workChat) View() tea.View {
 		hint = m.notice
 	}
 	if m.loading {
-		hint = "处理中…"
+		hint = "处理中… · F1–F5 完成后切换"
+		if m.pendingWS != 0 {
+			hint = "处理成功后切换到 " + m.space(m.pendingWS)
+		}
 	}
 	if len(m.choices) > 0 {
 		a := m.selectAt

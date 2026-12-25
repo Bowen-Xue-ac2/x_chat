@@ -52,6 +52,8 @@ type workChat struct {
 	rows                                           []workRow
 	prev                                           string
 	loading                                        bool
+	pendingWS                                      int
+	taskList                                       *todo.Snapshot
 	wxBatches                                      int
 	wxInboxStamp                                   int64
 	polling                                        [lastWorkspace + 1]bool
@@ -302,7 +304,8 @@ func (m *workChat) topic() []workRow {
 	var out []workRow
 	if m.ws >= telegramSlot {
 		s := m.mobile[m.ws]
-		for _, msg := range s.Messages[m.peer] {
+		_, messages := s.visibleRoom(m.ws, m.peer)
+		for _, msg := range messages {
 			if m.thread != "" && msg.ID != m.thread && msg.Reply != m.thread {
 				continue
 			}

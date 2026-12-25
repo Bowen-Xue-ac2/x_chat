@@ -33,6 +33,96 @@ func cmdForTest(t *testing.T, m *workChat, line string) {
 		t.Fatalf("%s: %v", line, done.err)
 	}
 }
+func TestXChatTaskOverlay(t *testing.T) {
+	m := workFake(t)
+	cmdForTest(t, m, "3")
+	cmdForTest(t, m, "open reader")
+	cmdForTest(t, m, "reply 1")
+	before, reply := len(m.rows), m.reply
+	cmdForTest(t, m, "todo T02")
+	if !strings.Contains(m.View().Content, "Confirm release") {
+		t.Fatal("no task detail")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.ws != 3 || m.reply != reply || m.view != "topic" || len(m.rows) != before {
+		t.Fatal("conversation lost")
+	}
+	cmdForTest(t, m, "todo")
+	cmdForTest(t, m, "open 1")
+	if !strings.Contains(m.View().Content, "Review launch notes") {
+		t.Fatal("wrong task row")
+	}
+}
+func TestXChatWorkspaceNavigation(t *testing.T) {
+	m := workFake(t)
+	for _, step := range []struct {
+		cmd  string
+		slot int
+	}{
+		{"cd 2", 2}, {"switch studio", 1}, {"ws 微信", 3}, {"cd /4", 4}, {"-w wa", 5}, {"/ws T01", 1}, {"2", 2}, {"cd wx", 3}, {"ws tele", 4}, {"cd /5", 5},
+	} {
+		cmdForTest(t, m, step.cmd)
+		if m.ws != step.slot || m.view != "ls" || m.peer != "" || m.thread != "" || m.reply.id != "" || m.returnList != nil {
+			t.Fatalf("after %q: %d %s", step.cmd, m.ws, m.view)
+		}
+		cmdForTest(t, m, "open 1")
+		if m.view != "topic" || m.peer == "" {
+			t.Fatal("lost open N")
+		}
+		cmdForTest(t, m, "reply 1")
+	}
+	cmdForTest(t, m, "ws")
+	if m.view != "page" || !strings.Contains(m.page, "WhatsApp") {
+		t.Fatal("no picker")
+	}
+	cmdForTest(t, m, "cd ..")
+	if m.view != "topic" || m.ws != 5 {
+		t.Fatal("picker back")
+	}
+	cmdForTest(t, m, "ws unknown")
+	if m.ws != 5 || !strings.Contains(m.notice, "选择") {
+		t.Fatal("invalid workspace sent")
+	}
+}
+
+func TestXChatWorkspaceKeysAndClicks(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	m := workFake(t)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyF1})
+	cmdForTest(t, m, "open 1")
+	m.field.SetValue("private draft")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyF3})
+	if m.ws != 3 || m.field.Value() != "" || !strings.Contains(m.notice, "草稿") {
+		t.Fatal("draft crossed workspaces", m.notice)
+	}
+	m.loading = true
+	m.Update(tea.KeyPressMsg{Code: tea.KeyF5})
+	if m.ws != 3 {
+		t.Fatal("changed write destination")
+	}
+	m.Update(workDone{apply: func() {
+		if m.ws != 3 {
+			t.Error("stale callback")
+		}
+	}})
+	if m.ws != 5 {
+		t.Fatal("queued shortcut ignored")
+	}
+	for _, w := range []int{30, 132} {
+		m.width = w
+		head := ansi.Strip(strings.Split(m.View().Content, "\n")[0])
+		pos := strings.Index(head, "2 ")
+		if pos < 0 {
+			t.Fatal(head)
+		}
+		m.Update(tea.MouseClickMsg{X: ansi.StringWidth(head[:pos]), Y: 0, Button: tea.MouseLeft})
+		if m.ws != 2 || m.view != "ls" {
+			t.Fatal("missed tab", w)
+		}
+		cmdForTest(t, m, "home")
+	}
+}
+
 func TestXChatUnifiedRouting(t *testing.T) {
 	m := workFake(t)
 	cmdForTest(t, m, "ls")
